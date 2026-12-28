@@ -9,8 +9,9 @@ use netlink_packet_core::{Emitable, EncodeErrorKind, Parseable};
 
 use crate::{
     Ieee80211AssocRespFrame, Ieee80211CapabilityInfo, Ieee80211Element,
-    Ieee80211Frame, Ieee80211FrameTypeMgmt, Ieee80211MgmtHeader,
-    Ieee80211RateAndSelector, Ieee80211StatusCode,
+    Ieee80211ElementBssMaxIdlePeriod, Ieee80211ExtendedCapability,
+    Ieee80211Frame, Ieee80211FrameTypeMgmt, Ieee80211IdleOptions,
+    Ieee80211MgmtHeader, Ieee80211RateAndSelector, Ieee80211StatusCode,
 };
 
 const AP: [u8; 6] = [0x02, 0x00, 0x00, 0x00, 0x00, 0x00];
@@ -60,9 +61,20 @@ fn test_parse_association_response() {
                 .chain([12, 18, 24, 36].map(Ieee80211RateAndSelector::Rate))
                 .collect(),
         ),
-        Ieee80211Element::Other(50, raw[42..46].to_vec()),
-        Ieee80211Element::Other(127, raw[48..59].to_vec()),
-        Ieee80211Element::Other(90, raw[61..64].to_vec()),
+        Ieee80211Element::ExtendedSupportedRatesAndSelectors(
+            [48, 72, 96, 108]
+                .map(Ieee80211RateAndSelector::Rate)
+                .to_vec(),
+        ),
+        Ieee80211Element::ExtendedCapability(Ieee80211ExtendedCapability(
+            raw[48..59].to_vec(),
+        )),
+        Ieee80211Element::BssMaxIdlePeriod(
+            Ieee80211ElementBssMaxIdlePeriod::new(
+                292,
+                Ieee80211IdleOptions::empty(),
+            ),
+        ),
     ];
     let parsed = Ieee80211AssocRespFrame::parse(&raw).unwrap();
     assert_eq!(parsed.elements_bytes().unwrap(), raw[30..]);
@@ -144,12 +156,12 @@ fn test_parse_reassociation_response() {
         frame.elements.as_slice(),
         [
             Ieee80211Element::SupportedRatesAndSelectors(_),
-            Ieee80211Element::Other(50, _),
+            Ieee80211Element::ExtendedSupportedRatesAndSelectors(_),
             Ieee80211Element::Rsn(_),
             Ieee80211Element::MobilityDomain(_),
             Ieee80211Element::FastBssTransition(_),
-            Ieee80211Element::Other(127, _),
-            Ieee80211Element::Other(90, _),
+            Ieee80211Element::ExtendedCapability(_),
+            Ieee80211Element::BssMaxIdlePeriod(_),
         ]
     ));
     assert_eq!(emit(&frame), raw);

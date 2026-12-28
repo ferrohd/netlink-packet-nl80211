@@ -13,7 +13,8 @@ use crate::{
     bytes::{append_u16_le, parse_u16_le},
     Ieee80211ElementFastBssTransition, Ieee80211ElementHeCap,
     Ieee80211ElementHtCap, Ieee80211ElementMobilityDomain,
-    Ieee80211ElementNeighborReport, Ieee80211ElementVhtCap, Nl80211Ssid,
+    Ieee80211ElementNeighborReport, Ieee80211ElementVhtCap,
+    Ieee80211ExtendedCapability, Ieee80211OperatingClass, Nl80211Ssid,
 };
 
 /// [Ieee80211Elements] Vec
@@ -91,12 +92,24 @@ impl From<Ieee80211Elements> for Vec<Ieee80211Element> {
 const ELEMENT_ID_SSID: u8 = 0;
 const ELEMENT_ID_SUPPORTED_RATES: u8 = 1;
 const ELEMENT_ID_CHANNEL: u8 = 3;
+/// Element ID of the Extended Supported Rates and BSS Membership Selectors
+/// element (IEEE 802.11-2024 9.4.2.11).
+const ELEMENT_ID_EXTENDED_SUPPORTED_RATES: u8 = 50;
 const ELEMENT_ID_COUNTRY: u8 = 7;
 const ELEMENT_ID_HT_CAP: u8 = 45;
+/// Element ID of the Extended Capabilities element (IEEE 802.11-2020
+/// 9.4.2.26).
+const ELEMENT_ID_EXTENDED_CAPABILITY: u8 = 127;
 /// Element ID of the RSNE (IEEE 802.11-2020 9.4.2.25).
 pub(crate) const ELEMENT_ID_RSN: u8 = 48;
 /// Element ID of the Neighbor Report element (IEEE 802.11-2024 9.4.2.35).
 const ELEMENT_ID_NEIGHBOR_REPORT: u8 = 52;
+/// Element ID of the Supported Operating Classes element (IEEE 802.11-2024
+/// 9.4.2.52).
+const ELEMENT_ID_SUPPORTED_OPERATING_CLASSES: u8 = 59;
+/// Element ID of the BSS Max Idle Period element (IEEE 802.11-2024
+/// 9.4.2.77).
+const ELEMENT_ID_BSS_MAX_IDLE_PERIOD: u8 = 90;
 /// Element ID of the Mobility Domain element (IEEE 802.11-2024
 /// 9.4.2.45).
 pub(crate) const ELEMENT_ID_MDIE: u8 = 54;
@@ -213,12 +226,20 @@ pub enum Ieee80211Element {
     /// Supported rates in units of 500 kb/s, if necessary rounded up to the
     /// next 500 kb/
     SupportedRatesAndSelectors(Vec<Ieee80211RateAndSelector>),
+    /// Extended supported rates in units of 500 kb/s, if necessary rounded
+    /// up to the next 500 kb/s, plus BSS membership selectors not carried in
+    /// the Supported Rates and BSS Membership Selectors element.
+    ExtendedSupportedRatesAndSelectors(Vec<Ieee80211RateAndSelector>),
     /// Allow channel number identification for STAs.
     Channel(u8),
     Country(Ieee80211ElementCountry),
     HtCapability(Ieee80211ElementHtCap),
     Rsn(Ieee80211ElementRsn),
     NeighborReport(Ieee80211ElementNeighborReport),
+    /// Supported Operating Classes (IEEE 802.11-2024 9.4.2.52).
+    SupportedOperatingClasses(Ieee80211ElementSupportedOperatingClasses),
+    /// BSS Max Idle Period (IEEE 802.11-2024 9.4.2.77).
+    BssMaxIdlePeriod(Ieee80211ElementBssMaxIdlePeriod),
     MobilityDomain(Ieee80211ElementMobilityDomain),
     FastBssTransition(Ieee80211ElementFastBssTransition),
     /// Extended RSN Capabilities (RSNXE), e.g. the SAE Hash-to-Element
@@ -228,6 +249,8 @@ pub enum Ieee80211Element {
     /// Vendor specific data.
     Vendor(Vec<u8>),
     HeCapability(Ieee80211ElementHeCap),
+    /// Extended Capabilities (IEEE 802.11-2020 9.4.2.26).
+    ExtendedCapability(Ieee80211ExtendedCapability),
     Other(u8, Vec<u8>),
 }
 
@@ -237,10 +260,17 @@ impl Ieee80211Element {
         match self {
             Self::Ssid(_) => ELEMENT_ID_SSID,
             Self::SupportedRatesAndSelectors(_) => ELEMENT_ID_SUPPORTED_RATES,
+            Self::ExtendedSupportedRatesAndSelectors(_) => {
+                ELEMENT_ID_EXTENDED_SUPPORTED_RATES
+            }
             Self::Channel(_) => ELEMENT_ID_CHANNEL,
             Self::Country(_) => ELEMENT_ID_COUNTRY,
             Self::Rsn(_) => ELEMENT_ID_RSN,
             Self::NeighborReport(_) => ELEMENT_ID_NEIGHBOR_REPORT,
+            Self::SupportedOperatingClasses(_) => {
+                ELEMENT_ID_SUPPORTED_OPERATING_CLASSES
+            }
+            Self::BssMaxIdlePeriod(_) => ELEMENT_ID_BSS_MAX_IDLE_PERIOD,
             Self::MobilityDomain(_) => ELEMENT_ID_MDIE,
             Self::FastBssTransition(_) => ELEMENT_ID_FTIE,
             Self::RsnExt(_) => ELEMENT_ID_RSN_EXT,
@@ -248,6 +278,7 @@ impl Ieee80211Element {
             Self::HtCapability(_) => ELEMENT_ID_HT_CAP,
             Self::VhtCapability(_) => ELEMENT_ID_VHT_CAP,
             Self::HeCapability(_) => ELEMENT_ID_EXTENSION,
+            Self::ExtendedCapability(_) => ELEMENT_ID_EXTENDED_CAPABILITY,
             Self::Other(id, _) => *id,
         }
     }
@@ -281,6 +312,13 @@ impl Ieee80211Element {
                     .map(|d| Ieee80211RateAndSelector::from(*d))
                     .collect(),
             ),
+            ELEMENT_ID_EXTENDED_SUPPORTED_RATES => {
+                Self::ExtendedSupportedRatesAndSelectors(
+                    body.iter()
+                        .map(|d| Ieee80211RateAndSelector::from(*d))
+                        .collect(),
+                )
+            }
             ELEMENT_ID_CHANNEL => Self::Channel(
                 parse_u8(body).context("Invalid DSSS(channel) element")?,
             ),
@@ -290,6 +328,14 @@ impl Ieee80211Element {
             ELEMENT_ID_RSN => Self::Rsn(Ieee80211ElementRsn::parse(body)?),
             ELEMENT_ID_NEIGHBOR_REPORT => Self::NeighborReport(
                 Ieee80211ElementNeighborReport::parse(body)?,
+            ),
+            ELEMENT_ID_SUPPORTED_OPERATING_CLASSES => {
+                Self::SupportedOperatingClasses(
+                    Ieee80211ElementSupportedOperatingClasses::parse(body)?,
+                )
+            }
+            ELEMENT_ID_BSS_MAX_IDLE_PERIOD => Self::BssMaxIdlePeriod(
+                Ieee80211ElementBssMaxIdlePeriod::parse(body)?,
             ),
             ELEMENT_ID_MDIE => Self::MobilityDomain(
                 Ieee80211ElementMobilityDomain::parse(body)?,
@@ -312,6 +358,9 @@ impl Ieee80211Element {
             ELEMENT_ID_VHT_CAP => {
                 Self::VhtCapability(Ieee80211ElementVhtCap::parse(body)?)
             }
+            ELEMENT_ID_EXTENDED_CAPABILITY => Self::ExtendedCapability(
+                Ieee80211ExtendedCapability::parse(body)?,
+            ),
             ELEMENT_ID_EXTENSION => match header.element_id_ext(body) {
                 Some(ELEMENT_ID_EXTENSION_HE_CAP) => Self::HeCapability(
                     Ieee80211ElementHeCap::parse(&body[1..])?,
@@ -346,7 +395,8 @@ impl Emitable for Ieee80211Element {
             Self::Ssid(s) => {
                 append_bytes(out, s.as_bytes());
             }
-            Self::SupportedRatesAndSelectors(v) => {
+            Self::SupportedRatesAndSelectors(v)
+            | Self::ExtendedSupportedRatesAndSelectors(v) => {
                 for rate in v {
                     append_u8(out, u8::from(*rate));
                 }
@@ -355,6 +405,8 @@ impl Emitable for Ieee80211Element {
             Self::Country(v) => v.emit_nested(out)?,
             Self::Rsn(v) => v.emit_nested(out)?,
             Self::NeighborReport(v) => v.emit_nested(out)?,
+            Self::SupportedOperatingClasses(v) => v.emit_nested(out)?,
+            Self::BssMaxIdlePeriod(v) => v.emit_nested(out)?,
             Self::MobilityDomain(v) => v.emit_nested(out)?,
             Self::FastBssTransition(v) => v.emit_nested(out)?,
             Self::RsnExt(v) => v.emit_nested(out)?,
@@ -365,6 +417,7 @@ impl Emitable for Ieee80211Element {
                 append_u8(out, ELEMENT_ID_EXTENSION_HE_CAP);
                 v.emit_nested(out)?
             }
+            Self::ExtendedCapability(v) => v.emit_nested(out)?,
             Self::Other(_, data) => append_bytes(out, data.as_slice()),
         }
         let length = out.len() - start - Ieee80211ElementBuffer::LEN;
@@ -379,6 +432,243 @@ impl Emitable for Ieee80211Element {
             start + offset_of!(Ieee80211ElementBuffer, length),
             &[length],
         )
+    }
+}
+
+/// OneHundredAndThirty Delimiter that starts the Current Operating Class
+/// Extension Sequence (IEEE 802.11-2024 9.4.2.52).
+const OPERATING_CLASS_EXTENSION_DELIMITER: u8 = 130;
+/// Zero Delimiter that starts the Operating Class Duple Sequence (IEEE
+/// 802.11-2024 9.4.2.52).
+const OPERATING_CLASS_DUPLE_DELIMITER: u8 = 0;
+
+/// Supported Operating Classes element (IEEE 802.11-2024 9.4.2.52).
+///
+/// The Current Operating Class field, the Operating Classes field and the
+/// optional Current Operating Class Extension Sequence and Operating Class
+/// Duple Sequence are kept separately. An `Option` that is `Some` preserves
+/// the delimiter of the optional sequence even when its value list is empty.
+#[derive(Debug, PartialEq, Eq, Clone)]
+#[non_exhaustive]
+pub struct Ieee80211ElementSupportedOperatingClasses {
+    /// Current Operating Class field: the operating class in use for
+    /// transmission and reception. Its full value is this class followed by
+    /// [`Self::current_operating_class_extension`] when that field is set.
+    pub current_operating_class: Ieee80211OperatingClass,
+    /// Operating Classes field: the 1-octet operating classes in descending
+    /// order of preference.
+    pub operating_classes: Vec<Ieee80211OperatingClass>,
+    /// Current Operating Class Extension field: the Operating Class octets
+    /// after the OneHundredAndThirty Delimiter, with the 80+ behavior limit
+    /// octets followed by the one without it. `None` when the sequence is
+    /// absent.
+    pub current_operating_class_extension: Option<Vec<Ieee80211OperatingClass>>,
+    /// Operating Class Duple List: the 2-octet operating classes after the
+    /// Zero Delimiter. Each pair is an Operating Class octet with the 80+
+    /// behavior limit followed by one without it. `None` when the sequence
+    /// is absent.
+    pub operating_class_duples: Option<Vec<[Ieee80211OperatingClass; 2]>>,
+}
+
+impl Ieee80211ElementSupportedOperatingClasses {
+    /// A Supported Operating Classes element without the optional extension
+    /// and duple sequences.
+    pub fn new(
+        current_operating_class: Ieee80211OperatingClass,
+        operating_classes: Vec<Ieee80211OperatingClass>,
+    ) -> Self {
+        Self {
+            current_operating_class,
+            operating_classes,
+            current_operating_class_extension: None,
+            operating_class_duples: None,
+        }
+    }
+}
+
+impl<T: AsRef<[u8]> + ?Sized> Parseable<T>
+    for Ieee80211ElementSupportedOperatingClasses
+{
+    /// Parse the body of a Supported Operating Classes element.
+    fn parse(buf: &T) -> Result<Self, DecodeError> {
+        let buf = buf.as_ref();
+        let (&current, mut rest) = buf.split_first().ok_or_else(|| {
+            DecodeError::from(format!(
+                "Invalid Supported Operating Classes element, expecting at \
+                 least 1 octet, got {buf:?}"
+            ))
+        })?;
+        let mut operating_classes = Vec::new();
+        let mut current_operating_class_extension = None;
+        let mut operating_class_duples = None;
+        while let Some((&class, tail)) = rest.split_first() {
+            rest = tail;
+            match class {
+                OPERATING_CLASS_EXTENSION_DELIMITER => {
+                    let mut extension = Vec::new();
+                    while let Some((&class, tail)) = rest.split_first() {
+                        rest = tail;
+                        if class == OPERATING_CLASS_DUPLE_DELIMITER {
+                            operating_class_duples =
+                                Some(parse_operating_class_duples(rest)?);
+                            break;
+                        }
+                        extension.push(class.into());
+                    }
+                    current_operating_class_extension = Some(extension);
+                    break;
+                }
+                OPERATING_CLASS_DUPLE_DELIMITER => {
+                    operating_class_duples =
+                        Some(parse_operating_class_duples(rest)?);
+                    break;
+                }
+                _ => operating_classes.push(class.into()),
+            }
+        }
+        Ok(Self {
+            current_operating_class: current.into(),
+            operating_classes,
+            current_operating_class_extension,
+            operating_class_duples,
+        })
+    }
+}
+
+fn parse_operating_class_duples(
+    buf: &[u8],
+) -> Result<Vec<[Ieee80211OperatingClass; 2]>, DecodeError> {
+    if buf.len() % 2 != 0 {
+        return Err(format!(
+            "Invalid Operating Class Duple List length, expecting an even \
+             number of octets, got {buf:?}"
+        )
+        .into());
+    }
+    Ok(buf
+        .chunks_exact(2)
+        .map(|pair| [pair[0].into(), pair[1].into()])
+        .collect())
+}
+
+impl Emitable for Ieee80211ElementSupportedOperatingClasses {
+    fn emit_value(&self, out: &mut EmitWriter<'_>) -> Result<(), EncodeError> {
+        let is_delimiter = |class: &Ieee80211OperatingClass| {
+            let class = u8::from(*class);
+            class == OPERATING_CLASS_EXTENSION_DELIMITER
+                || class == OPERATING_CLASS_DUPLE_DELIMITER
+        };
+        if self.operating_classes.iter().any(is_delimiter) {
+            return Err(EncodeError::new(
+                EncodeErrorKind::InvalidValue,
+                format!(
+                    "Operating Classes field contains a delimiter octet: \
+                     {self:?}"
+                ),
+            ));
+        }
+        if self.current_operating_class_extension.as_ref().is_some_and(
+            |extension| {
+                extension.iter().any(|class| {
+                    u8::from(*class) == OPERATING_CLASS_DUPLE_DELIMITER
+                })
+            },
+        ) {
+            return Err(EncodeError::new(
+                EncodeErrorKind::InvalidValue,
+                format!(
+                    "Current Operating Class Extension field contains the \
+                     Zero Delimiter octet: {self:?}"
+                ),
+            ));
+        }
+        append_u8(out, self.current_operating_class.into());
+        for class in &self.operating_classes {
+            append_u8(out, (*class).into());
+        }
+        if let Some(extension) = &self.current_operating_class_extension {
+            append_u8(out, OPERATING_CLASS_EXTENSION_DELIMITER);
+            for class in extension {
+                append_u8(out, (*class).into());
+            }
+        }
+        if let Some(duples) = &self.operating_class_duples {
+            append_u8(out, OPERATING_CLASS_DUPLE_DELIMITER);
+            for duple in duples {
+                append_u8(out, duple[0].into());
+                append_u8(out, duple[1].into());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Octets of the body of the BSS Max Idle Period element: the Max Idle
+/// Period and Idle Options fields.
+const BSS_MAX_IDLE_PERIOD_LEN: usize = 3;
+
+bitflags::bitflags! {
+    /// Idle Options field of the BSS Max Idle Period element (IEEE
+    /// 802.11-2024 `Figure 9-542`).
+    #[derive(Debug, Default, PartialEq, Eq, Clone, Copy)]
+    #[non_exhaustive]
+    pub struct Ieee80211IdleOptions: u8 {
+        /// The Protected Keep-Alive Required subfield: only a protected
+        /// frame indicates activity.
+        const ProtectedKeepAliveRequired = 1 << 0;
+        const _ = !0;
+    }
+}
+
+/// BSS Max Idle Period element (IEEE 802.11-2024 9.4.2.77): the time a
+/// non-AP STA can refrain from transmitting frames to the AP before the AP
+/// disassociates it due to inactivity.
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+#[non_exhaustive]
+pub struct Ieee80211ElementBssMaxIdlePeriod {
+    /// Max Idle Period field: the BSS max idle period in units of 1000 TUs
+    /// for a non-S1G STA, or the S1G Listen Interval encoded value.
+    pub max_idle_period: u16,
+    /// Idle Options field.
+    pub idle_options: Ieee80211IdleOptions,
+}
+
+impl Ieee80211ElementBssMaxIdlePeriod {
+    pub fn new(
+        max_idle_period: u16,
+        idle_options: Ieee80211IdleOptions,
+    ) -> Self {
+        Self {
+            max_idle_period,
+            idle_options,
+        }
+    }
+}
+
+impl<T: AsRef<[u8]> + ?Sized> Parseable<T>
+    for Ieee80211ElementBssMaxIdlePeriod
+{
+    fn parse(buf: &T) -> Result<Self, DecodeError> {
+        let buf = buf.as_ref();
+        let [period0, period1, idle_options] =
+            <[u8; BSS_MAX_IDLE_PERIOD_LEN]>::try_from(buf).map_err(|_| {
+                DecodeError::from(format!(
+                    "Invalid BSS Max Idle Period element, expecting \
+                     {BSS_MAX_IDLE_PERIOD_LEN} octets, got {buf:?}"
+                ))
+            })?;
+        Ok(Self::new(
+            u16::from_le_bytes([period0, period1]),
+            Ieee80211IdleOptions::from_bits_retain(idle_options),
+        ))
+    }
+}
+
+impl Emitable for Ieee80211ElementBssMaxIdlePeriod {
+    fn emit_value(&self, out: &mut EmitWriter<'_>) -> Result<(), EncodeError> {
+        append_u16_le(out, self.max_idle_period);
+        append_u8(out, self.idle_options.bits());
+        Ok(())
     }
 }
 

@@ -290,7 +290,11 @@ fn test_parse_ies() {
         ]),
         Ieee80211Element::Channel(1),
         Ieee80211Element::Other(42, vec![4]),
-        Ieee80211Element::Other(50, vec![48, 72, 96, 108]),
+        Ieee80211Element::ExtendedSupportedRatesAndSelectors(
+            [48, 72, 96, 108]
+                .map(Ieee80211RateAndSelector::Rate)
+                .to_vec(),
+        ),
         Ieee80211Element::Rsn(Ieee80211ElementRsn {
             version: 1,
             group_cipher: Some(Ieee80211CipherSuite::Ccmp128),
@@ -302,8 +306,19 @@ fn test_parse_ies() {
             pmkids: vec![],
             group_mgmt_cipher: None,
         }),
-        Ieee80211Element::Other(59, vec![81, 0]),
-        Ieee80211Element::Other(127, vec![4, 0, 0, 0, 0, 0, 0, 64]),
+        Ieee80211Element::SupportedOperatingClasses(
+            Ieee80211ElementSupportedOperatingClasses {
+                current_operating_class: Ieee80211OperatingClass::Global2_4GHz(
+                    81,
+                ),
+                operating_classes: vec![],
+                current_operating_class_extension: None,
+                operating_class_duples: Some(vec![]),
+            },
+        ),
+        Ieee80211Element::ExtendedCapability(Ieee80211ExtendedCapability(
+            vec![4, 0, 0, 0, 0, 0, 0, 64],
+        )),
     ]);
 
     assert_eq!(expected, Ieee80211Elements::parse(&raw).unwrap());
